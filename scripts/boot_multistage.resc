@@ -1,0 +1,56 @@
+:name: A78-NPU-SoC (Multi-Stage Boot)
+:description: Loads Stage 0 bootcode into SRAM and optional BL2/BL31/BL33/Linux Image/DTB/initrd payloads (plus symbol-only ELFs) into DDR, with a GDB server hook attached to cpu0 and cpu1.
+
+using sysbus
+$name?="A78-NPU-SoC"
+$gdb_port?=3333
+
+# Stage 0 (SRAM reset vector at 0x0000_0000)
+# Set $stage0_bin (and leave $stage0_elf empty) to boot a raw flat binary instead of ELF.
+$stage0_elf?=@firmware/build/boot.elf
+$stage0_bin?=""
+$sram_addr?=0x00000000
+
+# Optional DDR boot-stage binary images (leave empty to skip)
+$bl2_bin?=""
+$bl2_addr?=0x80000000
+
+$bl31_bin?=""
+$bl31_addr?=0x80100000
+
+$bl33_bin?=""
+$bl33_addr?=0x81000000
+
+# Optional Linux kernel Image, DTB, and initrd (2 MiB-aligned kernel & DTB)
+$kernel_img?=""
+$kernel_addr?=0x82000000
+
+$dtb?=""
+$dtb_addr?=0x88000000
+$bootargs?="earlycon=pl011,0x09000000 console=ttyAMA0,115200 root=/dev/ram0 rw"
+
+$initrd?=""
+$initrd_addr?=0x8A000000
+
+# Optional symbol-only ELF files (never overwrite PC)
+$bl2_elf?=""
+$bl31_elf?=""
+$bl33_elf?=""
+$vmlinux?=""
+
+$loader_py?=$ORIGIN/load_multistage.py
+
+mach create $name
+machine LoadPlatformDescription @platform/a78_npu_soc.repl
+
+showAnalyzer uart0
+
+macro reset
+"""
+    cpu1 IsHalted true
+    cpu0 IsHalted false
+    python "p = str(monitor.GetVariable('loader_py')).lstrip('@'); exec(open(p).read())"
+"""
+
+runMacro $reset
+machine StartGdbServer $gdb_port

@@ -1,0 +1,22 @@
+:name: A78-NPU-SoC
+:description: Dual-core ARM Cortex-A78 SoC with SRAM, DDR, GICv3, PL011 UART, PL330 DMA, SMMUv3, and Ethos-U85 NPU. Boots bare-metal AArch64 firmware from SRAM and prints "hello, world", with a GDB server hook attached to cpu0/cpu1.
+
+using sysbus
+$name?="A78-NPU-SoC"
+$bin?=@firmware/build/boot.elf
+$gdb_port?=3333
+
+mach create $name
+machine LoadPlatformDescription @platform/a78_npu_soc.repl
+
+showAnalyzer uart0
+
+macro reset
+"""
+    cpu1 IsHalted true
+    cpu0 IsHalted false
+    sysbus LoadELF $bin
+"""
+
+runMacro $reset
+machine StartGdbServer $gdb_port

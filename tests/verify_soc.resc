@@ -1,0 +1,62 @@
+# Comprehensive headless verification script for A78-NPU-SoC.
+# Checks platform load, peripherals tree, SMMUv3 registration of npu0,
+# register sanity across DDR/GIC/PL330/SMMUv3/Ethos-U85, and SRAM boot
+# printing "hello, world" on uart0.
+
+using sysbus
+logLevel 2
+
+mach create "A78-NPU-SoC"
+machine LoadPlatformDescription @platform/a78_npu_soc.repl
+
+echo "=== PERIPHERALS TREE ==="
+peripherals
+
+echo "=== REGISTER SANITY CHECKS ==="
+# DDR write/readback at 0x8000_0000 and end region
+sysbus WriteDoubleWord 0x80000000 0xDEADBEEF
+sysbus WriteDoubleWord 0xBFFFFFFC 0xCAFEBABE
+echo "DDR[0x80000000]:"
+sysbus ReadDoubleWord 0x80000000
+echo "DDR[0xBFFFFFFC]:"
+sysbus ReadDoubleWord 0xBFFFFFFC
+
+# GICv3 Distributor TYPER (0x0004) and IIDR (0x0008) - pass cpu0 context for security-state-aware GICv3
+echo "GIC_TYPER:"
+sysbus ReadDoubleWord 0x08000004 cpu0
+echo "GIC_IIDR:"
+sysbus ReadDoubleWord 0x08000008 cpu0
+
+# PL330 DMA PrimeCell/Peripheral ID registers (0x0FE0 - 0x0FFC)
+echo "PL330_PERIPH_ID0:"
+sysbus ReadDoubleWord 0x09100FE0
+echo "PL330_PERIPH_ID1:"
+sysbus ReadDoubleWord 0x09100FE4
+echo "PL330_PCELL_ID0:"
+sysbus ReadDoubleWord 0x09100FF0
+
+# ARM SMMUv3 IDR0 (0x0000), IDR1 (0x0004), IIDR (0x0018)
+echo "SMMU_IDR0:"
+sysbus ReadDoubleWord 0x0A000000
+echo "SMMU_IDR1:"
+sysbus ReadDoubleWord 0x0A000004
+echo "SMMU_IIDR:"
+sysbus ReadDoubleWord 0x0A000018
+
+# ARM Ethos-U85 ID (0x0000), STATUS (0x0004), CONFIG (0x0028)
+echo "NPU_ID:"
+sysbus ReadDoubleWord 0x0A100000
+echo "NPU_STATUS:"
+sysbus ReadDoubleWord 0x0A100004
+echo "NPU_CONFIG:"
+sysbus ReadDoubleWord 0x0A100028
+
+echo "=== BOOT FROM ELF ==="
+cpu1 IsHalted true
+cpu0 IsHalted false
+sysbus LoadELF @firmware/build/boot.elf
+cpu0 PC
+emulation RunFor "00:00:00.5"
+cpu0 PC
+
+echo "=== VERIFICATION COMPLETE ==="

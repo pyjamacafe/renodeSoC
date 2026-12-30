@@ -1,0 +1,88 @@
+// Dual-core ARM Cortex-A78 SoC with Boot SRAM, DDR, GICv3, PL011 UART,
+// PL330 DMA, ARM SMMUv3 IOMMU, and ARM Ethos-U85 NPU behind SMMUv3.
+//
+// Memory Map (non-overlapping):
+//   0x0000_0000 - 0x0003_FFFF   256 KiB   sram   (Boot SRAM, ARMv8-A reset vector 0x0)
+//   0x0800_0000 - 0x0800_FFFF    64 KiB   gic    Distributor
+//   0x080A_0000 - 0x080B_FFFF   128 KiB   gic    Redistributor 0 (cpu0)
+//   0x080C_0000 - 0x080D_FFFF   128 KiB   gic    Redistributor 1 (cpu1)
+//   0x0900_0000 - 0x0900_0FFF     4 KiB   uart0  PL011 UART (24 MHz, FIFO 32)
+//   0x0910_0000 - 0x0910_0FFF     4 KiB   dma0   PL330 DMA Controller
+//   0x0A00_0000 - 0x0A02_3FFF   144 KiB   smmu0  ARM SMMUv3 IOMMU
+//   0x0A10_0000 - 0x0A10_1FFF     8 KiB   npu0   ARM Ethos-U85 NPU (StreamID 0 behind smmu0)
+//   0x8000_0000 - 0xBFFF_FFFF     1 GiB   ddr    Main DDR Memory
+
+cpu0: CPU.ARMv8A @ sysbus
+    cpuType: "cortex-a78"
+    cpuId: 0
+    genericInterruptController: gic
+
+cpu1: CPU.ARMv8A @ sysbus
+    cpuType: "cortex-a78"
+    cpuId: 1
+    genericInterruptController: gic
+    init:
+        IsHalted true
+
+timer0: Timers.ARM_GenericTimer @ cpu0
+    frequency: 62500000
+    defaultCounterFrequencyRegister: 62500000
+    EL3PhysicalTimerIRQ -> gic#0@29
+    EL1PhysicalTimerIRQ -> gic#0@30
+    EL1VirtualTimerIRQ -> gic#0@27
+    NonSecureEL2PhysicalTimerIRQ -> gic#0@26
+    NonSecureEL2VirtualTimerIRQ -> gic#0@28
+
+timer1: Timers.ARM_GenericTimer @ cpu1
+    frequency: 62500000
+    defaultCounterFrequencyRegister: 62500000
+    EL3PhysicalTimerIRQ -> gic#1@29
+    EL1PhysicalTimerIRQ -> gic#1@30
+    EL1VirtualTimerIRQ -> gic#1@27
+    NonSecureEL2PhysicalTimerIRQ -> gic#1@26
+    NonSecureEL2VirtualTimerIRQ -> gic#1@28
+
+gic: IRQControllers.ARM_GenericInterruptController @ {
+        sysbus new Bus.BusMultiRegistration { address: 0x08000000; size: 0x010000; region: "distributor" };
+        sysbus new IRQControllers.ArmGicRedistributorRegistration { attachedCPU: cpu0; address: 0x080A0000 };
+        sysbus new IRQControllers.ArmGicRedistributorRegistration { attachedCPU: cpu1; address: 0x080C0000 }
+    }
+    architectureVersion: .GICv3
+    supportsTwoSecurityStates: true
+
+sram: Memory.MappedMemory @ sysbus 0x00000000
+    size: 0x00040000
+
+ddr: Memory.MappedMemory @ sysbus 0x80000000
+    size: 0x40000000
+
+uart0: UART.PL011 @ sysbus 0x09000000
+    frequency: 24000000
+    fifoSize: 32
+    -> gic@1
+
+dma0: DMA.PL330_DMA @ sysbus 0x09100000
+    0 -> gic@16
+    1 -> gic@17
+    2 -> gic@18
+    3 -> gic@19
+    4 -> gic@20
+    5 -> gic@21
+    6 -> gic@22
+    7 -> gic@23
+    AbortIRQ -> gic@24
+
+smmu0: MemoryControllers.ARM_SMMUv3 @ sysbus 0x0A000000
+    context: cpu0
+    NonSecureEventQueueIRQ -> gic@32
+    NonSecureGlobalErrorIRQ -> gic@33
+    CommandSyncIRQ -> gic@34
+    SecureEventQueueIRQ -> gic@35
+    SecureGlobalErrorIRQ -> gic@36
+
+npu0: ARM_Ethos.ARM_EthosU85 @ {
+        sysbus 0x0A100000;
+        smmu0 0
+    }
+    macsPerCycle: 256
+    IRQ -> gic@40

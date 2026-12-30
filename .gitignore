@@ -1,0 +1,3 @@
+firmware/build/
+*.log
+.DS_Store
